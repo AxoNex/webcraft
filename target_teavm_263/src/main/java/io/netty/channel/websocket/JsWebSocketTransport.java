@@ -11,34 +11,9 @@ import io.netty.channel.ChannelInitializer;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import net.minecraft.client.web.LanServers;
-import net.minecraft.client.web.RelayStore;
-import net.minecraft.client.web.WebRelayAuth;
-import net.minecraft.client.web.WebRelays;
 import org.teavm.jso.JSBody;
-import org.teavm.jso.browser.Window;
 
 public final class JsWebSocketTransport {
-	public static boolean hasUsableRelay() {
-		String socketUrl = WebRelayAuth.relaySocketUrl();
-		if (socketUrl == null || socketUrl.isEmpty()) {
-			return false;
-		}
-		String current = WebRelays.current();
-		if (current == null || current.isEmpty()) {
-			return false;
-		}
-		String status = WebRelays.status(current);
-		if (!RelayStore.STATUS_FAIL.equals(status)) {
-			return true;
-		}
-		for (String relay : WebRelays.all()) {
-			if (!RelayStore.STATUS_FAIL.equals(WebRelays.status(relay))) {
-				return true;
-			}
-		}
-		return false;
-	}
-
 	public static ChannelFuture connect(final String host, final int port, final ChannelHandler initializer) {
 		String trimmed = host == null ? "" : host.trim();
 		if (trimmed.indexOf("://") >= 0) {
@@ -47,43 +22,13 @@ public final class JsWebSocketTransport {
 		if (LanServers.isP2pAddress(trimmed, port)) {
 			return JsWispTransport.connect(trimmed, port, initializer);
 		}
-		if (JsDirectTcpTransport.available()) {
-			return JsDirectTcpTransport.connect(trimmed, port, initializer);
-		}
-		if (hasUsableRelay()) {
-			return JsWispTransport.connect(trimmed, port, initializer);
-		}
-		return connectRelaylessFallback(trimmed, port, initializer);
+		// Normal servers are reachable only through a WebSocket endpoint
+		// (an explicit ws:// or wss:// URL, or a self-hosted gateway speaking
+		// the same endpoint on host:port). No Relay, WISP or raw-TCP fallback.
+		return connectDirectWebSocket(trimmed, port, initializer);
 	}
 
-	/**
-	 * Relayless connection fallback when no relay nodes are configured (or all relays failed) and
-	 * Chrome IWA DirectSockets ({@code TCPSocket}) is unavailable:
-	 * <ol>
-	 *   <li>For loopback LAN ports without a relay, explains Direct P2P LAN ({@code P2PO} code) or adding a relay.</li>
-	 *   <li>For remote {@code host:port} servers, probes direct WebSocket ({@code wss://host:port}, and
-	 *       {@code ws://host:port} on non-HTTPS pages or loopback hosts) via {@link EaglerWsSession}
-	 *       (supporting both Eaglercraft WS and raw-MC-over-WS).</li>
-	 *   <li>If direct WebSocket fails (raw-TCP-only server), surfaces a clear actionable error.</li>
-	 * </ol>
-	 */
-	private static ChannelFuture connectRelaylessFallback(final String host, final int port, final ChannelHandler initializer) {
-		if (LanServers.LOOPBACK.equals(host)) {
-			final long lanModSession = LanServers.activeLanModSessionId();
-			WebSocketChannel failed = new WebSocketChannel(InetSocketAddress.createUnresolved(host, port), true);
-			if (initializer != null) {
-				failed.pipeline().addLast(initializer);
-			}
-			failed.attach(NOOP_TRANSPORT);
-			Window.setTimeout(() -> {
-				if (lanModSession > 0L) {
-					LanServers.endLanModSession(lanModSession);
-				}
-				failed.onError(
-					"No relay configured for LAN code. Use Direct P2P (P2PO code) in Join with Code, or add a relay in Relays.");
-			}, 0);
-			return failed.connectPromise();
-		}
+	private static ChannelFuture connectDirectWebSocket(final String host, final int port, final ChannelHandler initializer) {
 		final boolean secure = pageIsSecure();
 		// Browsers allow ws:// to loopback even from https:// pages; remote hosts on https:// require wss://.
 		final String scheme = (secure && !isLoopbackHost(host)) ? "wss://" : "ws://";
@@ -119,27 +64,17 @@ public final class JsWebSocketTransport {
 		return EaglerWsSession.connect(uri, port, wrapped);
 	}
 
-	private static final WebSocketChannel.Transport NOOP_TRANSPORT = new WebSocketChannel.Transport() {
-		@Override
-		public void send(final byte[] frame) {
-		}
-
-		@Override
-		public void close() {
-		}
-	};
-
 	public static String relaylessErrorMessage(final String host, final int port) {
 		return relaylessErrorMessage(host, port, false);
 	}
 
 	public static String relaylessErrorMessage(final String host, final int port, final boolean tlsRequired) {
 		if (tlsRequired) {
-			return "Cannot reach " + host + ":" + port + " without a relay (no DirectSockets TCPSocket; HTTPS page requires a valid TLS wss:// endpoint). "
-				+ "Use a wss:// server URL, run in Chrome IWA DirectSockets, use Direct P2P LAN, or add a relay in Relays.";
+			return "Cannot reach " + host + ":" + port + " over plain ws:// from an HTTPS page. "
+				+ "Use a wss:// gateway URL, or use Direct P2P LAN for loopback hosting.";
 		}
-		return "Cannot reach " + host + ":" + port + " without a relay (no DirectSockets TCPSocket and no WebSocket endpoint). "
-			+ "Use a wss:// or ws:// server address, run in Chrome IWA DirectSockets, use Direct P2P LAN, or add a relay in Relays.";
+		return "Cannot reach " + host + ":" + port + " through a WebSocket endpoint. "
+			+ "Start a compatible WebSocket gateway on that address, or use a wss:// or ws:// gateway URL.";
 	}
 
 	/** Wraps bare IPv6 literals (containing ':') in brackets for valid RFC 3986 WebSocket URLs. */
