@@ -1,5 +1,12 @@
 <div align="center">
 
+> **AxoNex fork status — work in progress.** This branch is an experimental source fork of
+> [chiikabu/webcraft](https://github.com/chiikabu/webcraft), not a finished release. It removes
+> automatic updater fallbacks and the normal-connection Relay/WISP transport, adds a configurable
+> authentication gateway, and is prepared for an EaglerXPaper WebSocket gateway that is not finished
+> yet. Encrypted online-mode login is not complete for a Relay-free deployment; do not treat this
+> branch as production-ready or as preserving upstream online multiplayer.
+
 <img src="docs/media/banner.webp" alt="webcraft" width="100%" />
 
 **Minecraft: Java Edition 26.3, playable in a browser tab.**
