@@ -3,12 +3,11 @@
   "version": "26.3.3-beta.91",
   "minecraftVersion": "26.3",
   "releaseDate": "2026-12-26",
-  "feedUrl": "https://raw.githubusercontent.com/chiikabu/webcraft/main/webcraft-version.json",
-  "downloadUrl": "https://chiikabu.moe/minecraft/download",
-  "offlineHtmlUrl": "https://chiikabu.moe/minecraft/download",
-  "offlineSilentHtmlUrl": "https://chiikabu.moe/minecraft/download-silent",
-  "otaManifestUrl": "https://chiikabu.moe/dl/ota/manifest.json",
-  "githubUrl": "https://github.com/chiikabu/webcraft",
+  "feedUrl": "",
+  "downloadUrl": "",
+  "offlineHtmlUrl": "",
+  "offlineSilentHtmlUrl": "",
+  "otaManifestUrl": "",
   "releases": [
     {
       "version": "26.3.3-beta.91",

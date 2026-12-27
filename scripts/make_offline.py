@@ -6553,13 +6553,11 @@ def render(fmt, parts, archive, variant, html_encoding="uutf4", xml_encoding="xu
             chunks["p-engine"] = engine_meta.encode("utf-8")
             chunks.update(("p-engine-" + key, raw) for key, raw in engine_payloads.items())
         hashes = {key: sha256(raw) for key, raw in chunks.items()}
-        manifest_url = ota_manifest_url or app_ver_info.get("otaManifestUrl") or "https://chiikabu.moe/dl/ota/manifest.json"
-        github_url = app_ver_info.get("githubUrl") or "https://github.com/chiikabu/webcraft"
+        manifest_url = ota_manifest_url or app_ver_info.get("otaManifestUrl") or ""
         head.extend([
             '<meta name="webcraft-ota-pubkey" content="%s" />' % _xml_attr(ota_pubkey),
             '<meta name="webcraft-ota-url" content="%s" />' % _xml_attr(manifest_url),
             '<meta name="webcraft-ota-hashes" content="%s" />' % _xml_attr(json.dumps(hashes, separators=(",", ":"))),
-            '<meta name="webcraft-github-url" content="%s" />' % _xml_attr(github_url),
         ])
         if ota_variants is not None and (fmt == "html" or variant not in ota_variants):
             ota_variants[variant] = {"cacheKey": cache_key, "chunks": chunks}

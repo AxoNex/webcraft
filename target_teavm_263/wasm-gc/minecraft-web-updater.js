@@ -8,12 +8,13 @@
 
 	var LS_IGNORED = "webcraft.updater.ignoredVersion";
 	var LS_PENDING = "webcraft.ota.pendingBoot";
-	var DEFAULT_OTA = "https://chiikabu.moe/dl/ota/manifest.json";
-	var DEFAULT_GITHUB = "https://github.com/chiikabu/webcraft";
-	var DEFAULT_FEED = "https://raw.githubusercontent.com/chiikabu/webcraft/main/webcraft-version.json";
-	var DEFAULT_DOWNLOAD = "https://chiikabu.moe/minecraft/download";
-	var DEFAULT_OFFLINE_HTML = "https://chiikabu.moe/minecraft/download";
-	var DEFAULT_OFFLINE_SILENT_HTML = "https://chiikabu.moe/minecraft/download-silent";
+	// A build may point these at files served alongside it. Empty defaults keep
+	// offline builds offline and never contact an upstream project or CDN.
+	var DEFAULT_OTA = "";
+	var DEFAULT_FEED = "";
+	var DEFAULT_DOWNLOAD = "";
+	var DEFAULT_OFFLINE_HTML = "";
+	var DEFAULT_OFFLINE_SILENT_HTML = "";
 	var FETCH_TIMEOUT_MS = 6000;
 	var SEMVER_RE = /^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?(?:\+[0-9A-Za-z.-]+)?$/;
 
@@ -197,18 +198,6 @@
 		});
 	}
 
-	async function configuredRelay() {
-		try {
-			if (!root.MinecraftWebModrinth && typeof root.__minecraftEnsureModrinth === "function") {
-				await root.__minecraftEnsureModrinth();
-			}
-			var module = root.MinecraftWebModrinth;
-			if (module && typeof module.hasConfiguredRelay === "function" && module.hasConfiguredRelay() &&
-				typeof module.relayFetchOtaBytes === "function") return module;
-		} catch (e) {}
-		return null;
-	}
-
 	function httpsUrl(value, fallback, host) {
 		try {
 			var url = new URL(value);
@@ -224,8 +213,6 @@
 	var configuredOfflineHtml = root.__webcraftOfflineHtmlUrl || readMeta("webcraft-offline-url", DEFAULT_OFFLINE_HTML);
 	var configuredOfflineSilentHtml = root.__webcraftOfflineSilentHtmlUrl || readMeta("webcraft-offline-silent-url", DEFAULT_OFFLINE_SILENT_HTML);
 	var configuredOta = httpsUrl(readMeta("webcraft-ota-url"), DEFAULT_OTA);
-	var configuredGithub = httpsUrl(readMeta("webcraft-github-url"), DEFAULT_GITHUB, "github.com");
-
 	var state = {
 		checked: false,
 		checking: false,
@@ -238,7 +225,6 @@
 		offlineHtmlUrl: configuredOfflineHtml,
 		offlineSilentHtmlUrl: configuredOfflineSilentHtml,
 		otaManifestUrl: configuredOta,
-		githubUrl: configuredGithub,
 		ignored: false,
 		error: ""
 	};
@@ -291,7 +277,6 @@
 		}
 		var remoteVer = manifest.version.trim();
 		state.otaManifestUrl = httpsUrl(manifest.otaManifestUrl, configuredOta);
-		state.githubUrl = httpsUrl(manifest.githubUrl, configuredGithub, "github.com");
 		var cmp = compareVersions(remoteVer, currentVersion);
 		if (!(cmp > 0)) {
 			state.available = false;
@@ -367,27 +352,17 @@
 		state.error = "";
 
 		async function fetchFeed() {
-			// Checks are direct first. Load the optional tunnel only after all feeds fail.
-			for (var pass = 0; pass < 2; pass++) {
-				var relay = pass ? await configuredRelay() : null;
-				if (pass && !relay) break;
-				for (var url of urls) {
-					try {
-						var data;
-						if (relay) {
-							var res = await relay.relayFetchOtaBytes(url, { timeoutMs: FETCH_TIMEOUT_MS, maxBytes: 1048576 });
-							if (!(res.status >= 200 && res.status < 300)) continue;
-							data = JSON.parse(new TextDecoder().decode(res.bytes));
-						} else {
-							data = await fetchJsonWithTimeout(url, FETCH_TIMEOUT_MS);
-						}
-						if (data && typeof data.version === "string" && parseVersion(data.version)) {
-							state.error = "";
-							return data;
-						}
-					} catch (err) {
-						state.error = err && err.message ? String(err.message) : "Network error";
+			// Only this build's same-origin manifest or an explicitly configured
+			// metadata location is consulted. There is no Relay or GitHub fallback.
+			for (var url of urls) {
+				try {
+					var data = await fetchJsonWithTimeout(url, FETCH_TIMEOUT_MS);
+					if (data && typeof data.version === "string" && parseVersion(data.version)) {
+						state.error = "";
+						return data;
 					}
+				} catch (err) {
+					state.error = err && err.message ? String(err.message) : "Network error";
 				}
 			}
 			return null;
@@ -433,21 +408,7 @@
 	}
 
 	async function fetchOtaResource(url, opts) {
-		var relay = await configuredRelay();
 		var progress = opts.onProgress || function () {};
-		if (relay) {
-			try {
-				progress("relay", 0);
-				var result = await relay.relayFetchOtaBytes(url, {
-					maxBytes: opts.maxBytes, timeoutMs: opts.timeoutMs,
-					onProgress: function (n) { progress("relay", n); }
-				});
-				if (result.status >= 200 && result.status < 300 && result.bytes.length <= opts.maxBytes) {
-					progress("relay", result.bytes.length);
-					return result.bytes;
-				}
-			} catch (e) {}
-		}
 		progress("direct", 0);
 		var ctrl = typeof AbortController === "function" ? new AbortController() : null;
 		var timer = ctrl && setTimeout(function () { ctrl.abort(); }, opts.timeoutMs);
@@ -508,7 +469,7 @@
 			total += chunk.size;
 		}
 		function progress(via, n) {
-			statusNote = (via === "relay" ? "Updating via relay" : "Updating directly") +
+			statusNote = "Updating directly" +
 				" (" + ((done + n) / 1e6).toFixed(1) + " / " + (total / 1e6).toFixed(1) + " MB)...";
 		}
 		for (const [digest, part] of needed) {
@@ -612,9 +573,13 @@
 			reloadUpdated();
 		} catch (err) {
 			var reason = String(err && err.message || "unknown error").slice(0, 80);
-			statusNote = "In-place update failed (" + reason + "). Opening GitHub page...";
 			applying = false;
-			openDownload(state.githubUrl || DEFAULT_GITHUB);
+			if (state.downloadUrl) {
+				statusNote = "In-place update failed (" + reason + "). Opening download page...";
+				openDownload(state.downloadUrl);
+			} else {
+				statusNote = "In-place update failed (" + reason + "). No download page is configured.";
+			}
 		}
 	}
 
@@ -626,6 +591,10 @@
 			var targetUrl = silent
 				? (state.offlineSilentHtmlUrl || DEFAULT_OFFLINE_SILENT_HTML)
 				: (state.offlineHtmlUrl || state.downloadUrl || DEFAULT_DOWNLOAD);
+			if (!targetUrl) {
+				statusNote = "No download URL is configured for this build.";
+				return;
+			}
 			statusNote = "Replace the existing HTML file (same name and folder) to keep saves and Microsoft login.";
 			var filename = /\.html(?:[?#]|$)/i.test(targetUrl)
 				? (silent ? "webcraft-silent-" : "webcraft-") + state.latestVersion + ".html" : "";
@@ -695,7 +664,6 @@
 				canInPlaceUpdate: canUpdateInPlace(),
 				otaActive: !!root.__webcraftOtaActive,
 				otaManifestUrl: state.otaManifestUrl,
-				githubUrl: state.githubUrl,
 				note: statusNote,
 				error: state.error
 			};
