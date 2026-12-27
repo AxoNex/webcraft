@@ -407,6 +407,7 @@ class MockDocument {
 }
 
 const ctxObj = {
+	__webcraftAuthProxyUrl: "https://auth-gateway.example",
 	console: sandboxConsole,
 	setTimeout,
 	clearTimeout,
@@ -658,8 +659,8 @@ check(!evilFetchCalled, "fetch_monkeypatch_bypassed_by_snapshotted_vault");
 check(!evilJsonSawSecret, "json_stringify_monkeypatch_cannot_sniff_jwt");
 check(!protoTrapSawSecret, "object_prototype_pollution_cannot_sniff_jwt");
 if (vault.hasSession()) {
-	check(realFetchCalls.length === 1 && realFetchCalls[0].url === "https://sessionserver.mojang.com/session/minecraft/join",
-		"joinServer_hits_exact_mojang_url_via_native_fetch",
+	check(realFetchCalls.length === 1 && realFetchCalls[0].url === "https://auth-gateway.example/v1/auth/sessionserver.mojang.com/session/minecraft/join",
+		"joinServer_hits_exact_worker_gateway_url_via_native_fetch",
 		realFetchCalls[0] ? realFetchCalls[0].url : "0 calls");
 }
 
@@ -1736,6 +1737,7 @@ async function openVaultTab(overrides = {}) {
 	}
 	const doc = new TabDocument();
 	const tab = vm.createContext({
+		__webcraftAuthProxyUrl: "https://auth-gateway.example",
 		localStorage: {
 			getItem: key => tabStorage.get(key) ?? null,
 			setItem: (key, value) => tabStorage.set(key, value),
