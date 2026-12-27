@@ -6486,6 +6486,8 @@ def render(fmt, parts, archive, variant, html_encoding="uutf4", xml_encoding="xu
         head.append('<meta name="webcraft-experiments" content="%s" />' % _xml_attr(",".join(active_exps)))
     if app_ver_info.get("version"):
         head.append('<meta name="webcraft-version" content="%s" />' % _xml_attr(app_ver_info["version"]))
+    if app_ver_info.get("authProxyUrl"):
+        head.append('<meta name="webcraft-auth-proxy-url" content="%s" />' % _xml_attr(app_ver_info["authProxyUrl"]))
     if app_ver_info.get("feedUrl"):
         head.append('<meta name="webcraft-update-feed" content="%s" />' % _xml_attr(app_ver_info["feedUrl"]))
     if app_ver_info.get("downloadUrl"):

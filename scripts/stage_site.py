@@ -1031,6 +1031,7 @@ def stage_page(args, jar, out, work):
     if app_ver_meta:
         meta_pairs = (
             ("webcraft-version", app_ver_meta.get("version", "")),
+            ("webcraft-auth-proxy-url", app_ver_meta.get("authProxyUrl", "")),
             ("webcraft-update-feed", app_ver_meta.get("feedUrl", "")),
             ("webcraft-download-url", app_ver_meta.get("downloadUrl", "")),
             ("webcraft-offline-url", app_ver_meta.get("offlineHtmlUrl", "")),

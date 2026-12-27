@@ -8,6 +8,7 @@
   "offlineHtmlUrl": "",
   "offlineSilentHtmlUrl": "",
   "otaManifestUrl": "",
+  "authProxyUrl": "",
   "releases": [
     {
       "version": "26.3.3-beta.91",

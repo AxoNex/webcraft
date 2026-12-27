@@ -4457,7 +4457,63 @@
 		var host = parseUrlParts(url).host;
 		return "Browser CORS blocked direct request to " + host + " (" + stepName
 			+ "). Microsoft/Mojang omits Access-Control-Allow-Origin here. "
-			+ "Add a Relay in Relays or run in Chrome IWA (DirectSockets) for relayless login.";
+			+ "Configure a WebCraft authentication gateway in this build.";
+	}
+
+	// Optional self-hosted authentication gateway. The gateway base is a build/deployment
+	// setting, never a user-supplied URL. Plain HTTP is accepted only for loopback development.
+	function authProxyBaseUrl() {
+		var raw = "";
+		try {
+			if (typeof root.__webcraftAuthProxyUrl === "string") {
+				raw = root.__webcraftAuthProxyUrl;
+			}
+		} catch (e) {}
+		if (!raw) {
+			try {
+				var doc = root.document;
+				var meta = (doc && typeof doc.querySelector === "function")
+					? doc.querySelector('meta[name="webcraft-auth-proxy-url"]') : null;
+				if (meta && typeof meta.content === "string") { raw = meta.content; }
+			} catch (e) {}
+		}
+		raw = safeRegexReplace(normalizeWhatwgUrl(raw), /\/+$/g, "");
+		if (!raw) { return ""; }
+		if (!callReTest(/^(?:https:\/\/[^\/?#\\\s@]+|http:\/\/(?:localhost|127\.0\.0\.1|\[::1\])(?::\d+)?)(?:\/[^?#\\\s]*)?$/i, raw)) {
+			return "";
+		}
+		if (callStrIndexOf(raw, "/../") >= 0 || callStrIndexOf(raw, "/./") >= 0) { return ""; }
+		return raw;
+	}
+
+	function authGatewayRequest(upstreamUrl, upstreamOpts, step) {
+		var base = authProxyBaseUrl();
+		if (!base) {
+			var missing = nullObj();
+			setNullProp(missing, "ok", false);
+			setNullProp(missing, "status", 0);
+			setNullProp(missing, "text", "");
+			setNullProp(missing, "corsBlocked", false);
+			setNullProp(missing, "transport", "gateway");
+			setNullProp(missing, "step", step);
+			setNullProp(missing, "error", "Authentication gateway is not configured for this build");
+			return promiseResolve(missing);
+		}
+		var gatewayUrl = base + "/v1/auth/" + safeRegexReplace(upstreamUrl, /^https:\/\//i, "");
+		return callPromiseThen(directFetchRequest(gatewayUrl, upstreamOpts), function (res) {
+			if (res) {
+				setNullProp(res, "transport", "gateway");
+				setNullProp(res, "step", step);
+				if (res.error) {
+					setNullProp(res, "error", "Authentication gateway request failed: " + res.error);
+				} else if (!res.ok && res.status === 503) {
+					setNullProp(res, "error", "Authentication gateway is not configured (HTTP 503)");
+				} else if (!res.ok && res.status === 403) {
+					setNullProp(res, "error", "Authentication gateway rejected this origin or request");
+				}
+			}
+			return res;
+		});
 	}
 
 	function directFetchRequest(url, opts) {
@@ -4556,45 +4612,9 @@
 			setNullProp(off, "error", "You appear to be offline -- reconnect to authenticate with Microsoft");
 			return promiseResolve(off);
 		}
-		// Prefer Chrome IWA DirectSockets TLS 1.3 for empirically CORS-blocked Microsoft/Mojang endpoints.
-		if (NativeTCPSocket && (CORS_BLOCKED_STEPS[step] || (opts && opts.preferTcp))) {
-			return callPromiseCatch(tls13HttpsRequest(url, opts), function (tcpErr) {
-				// If a CORS-enabled endpoint had a TCP issue, fall back to direct browser fetch.
-				if (!CORS_BLOCKED_STEPS[step] && nativeFetch) {
-					return directFetchRequest(url, opts);
-				}
-				var failObj = nullObj();
-				setNullProp(failObj, "ok", false);
-				setNullProp(failObj, "status", 0);
-				setNullProp(failObj, "text", "");
-				setNullProp(failObj, "transport", "direct-iwa");
-				setNullProp(failObj, "corsBlocked", false);
-				setNullProp(failObj, "step", step);
-				setNullProp(failObj, "error", scrubText(String(tcpErr && tcpErr.message || tcpErr || "DirectSockets TLS failed")));
-				return failObj;
-			});
-		}
-		return callPromiseThen(directFetchRequest(url, opts), function (res) {
-			if (res && res.corsBlocked) {
-				if (NativeTCPSocket) {
-					return callPromiseCatch(tls13HttpsRequest(url, opts), function (e2) {
-						var fallbackErr = nullObj();
-						setNullProp(fallbackErr, "ok", false);
-						setNullProp(fallbackErr, "status", 0);
-						setNullProp(fallbackErr, "text", "");
-						setNullProp(fallbackErr, "corsBlocked", true);
-						setNullProp(fallbackErr, "step", step);
-						setNullProp(fallbackErr, "endpoint", url);
-						setNullProp(fallbackErr, "error", buildCorsHelpMessage(step, url) + " (" + scrubText(String(e2)) + ")");
-						return fallbackErr;
-					});
-				}
-				setNullProp(res, "step", step);
-				setNullProp(res, "endpoint", url);
-				setNullProp(res, "error", buildCorsHelpMessage(step, url));
-			}
-			return res;
-		});
+		// All Microsoft/Xbox/Minecraft authentication goes through the configured gateway.
+		// In particular, never fall back to a Relay or a different network carrier.
+		return authGatewayRequest(url, opts, step);
 	}
 
 	// =========================================================================
